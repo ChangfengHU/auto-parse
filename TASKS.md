@@ -4,7 +4,6 @@
 
 ## In Progress
 
-- [API-WECHAT-CHANNELS-001] 独立视频号下载 MCP 与 Hub 插件。见 dev-log/2026-12-12-wechat-channels-mcp.md。
 
 - [AUDIO-003] 音频搜索稳定性与页面/MCP完整回归
   Status: In Progress
@@ -101,6 +100,7 @@
   Next: 审计 README、LOCAL_DEV、WORKFLOW_MANAGEMENT 和 API 文档。
 
 ## Done
+- [API-WECHAT-CHANNELS-001] 独立视频号下载 MCP 与 Hub 插件。MCP/Skill 1.0.1 和插件 1.0.2 已核验。见 dev-log/2026-12-12-wechat-channels-mcp.md。
 
 - [WORKFLOW-004] 小红书浏览器一键发布与条件节点
   Status: Done

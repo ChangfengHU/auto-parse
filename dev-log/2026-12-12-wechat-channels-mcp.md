@@ -11,3 +11,5 @@
 使用用户提供的 AbGTcQOaFq 获取并存储实际视频，R2 重新下载返回 HTTP 200 / video/mp4，大小 19,129,141 字节。FFprobe 确认 H.264、1016×576、221.610 秒，FFmpeg 解码了首 30 帧。发布切换需覆盖 YUANBAO_CDP_URL，并设置独立令牌文件和版本元数据路径。回滚时撤销本次 systemd drop-in 并重启至原 build。
 
 初版 1.0.0 on Hub 已登记 MCP、Skill 与插件。初次公网实测在校验阶段失败，第二次未取到元宝请求头。以线上相同的构建运行诊断用例，拿到 19,129,141 字节、MP4 文件头及 FFprobe 退出码 0。1.0.1 直接读取 FFprobe 回调中的 stdout，保持原始 Stream 校验，避免构建产物的子进程包装影响 promisify 返回形式。仅在元宝成功回应后保留 5 分钟的内存请求头，401/403 时重新捕获一次。
+
+正式服务已部署 MCP 1.0.1。公网 tools/call 使用用户的 AbGTcQOaFq 返回 ok=true、H.264 视频的 R2 文件、221.609 秒及 1016×576。重新下载并完整解码了视频和音频。Hub 回读插件 vyibc-wechat-channels-video 1.0.2，固定 MCP 与 Skill 1.0.1，MCP 线上与目录版本一致。ChatGPT 自动推送仍在 identity 步骤等待租约。回滚使用原 systemd drop-in 配置，按已验证 build 路径切换。
