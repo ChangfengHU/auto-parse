@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import { chromium } from 'playwright';
 
 const CHROME_CANDIDATES = [
@@ -143,21 +144,23 @@ async function fetchChannelsFeedInfo(playableUrl: string) {
 
   const rid = `${Math.floor(Date.now() / 1000).toString(16)}-${crypto.randomUUID().slice(0, 8)}`;
   const endpoint = `https://channels.weixin.qq.com/finder-preview/api/feed/get_feed_info?_rid=${rid}&_pageUrl=https:%2F%2Fchannels.weixin.qq.com%2Ffinder-preview%2Fpages%2Ffeed`;
-  const resp = await fetch(endpoint, {
-    method: 'POST',
-    headers: {
-      accept: 'application/json, text/plain, */*',
-      'accept-language': 'zh-CN,zh;q=0.9,en;q=0.8',
-      'content-type': 'application/json',
-      origin: 'https://channels.weixin.qq.com',
-      referer: `https://channels.weixin.qq.com/finder-preview/pages/feed?entry_card_type=48&comment_scene=39&appid=0&token=${encodeURIComponent(generalToken)}&entry_scene=0&eid=${encodeURIComponent(exportId)}`,
-      'user-agent': 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/149.0.0.0 Safari/537.36',
-    },
-    body: JSON.stringify({ baseReq: { generalToken }, exportId }),
-    signal: AbortSignal.timeout(20000),
+  // This provider route is reachable from this host over native IPv4 TLS.
+  // Write the playback token to stdin, keeping it out of process arguments.
+  const response = await new Promise<string>((resolve, reject) => {
+    const child = execFile('curl', [
+      '-4', '-fsS', '--proto', '=https', '--connect-timeout', '6', '--max-time', '16',
+      '-H', 'Content-Type: application/json',
+      '-H', 'Origin: https://channels.weixin.qq.com',
+      '-e', 'https://channels.weixin.qq.com/finder-preview/pages/feed',
+      '--data-binary', '@-', endpoint,
+    ], { timeout: 18000, maxBuffer: 2 * 1024 * 1024 }, (err, stdout) => {
+      if (err) reject(new Error('channels feed transport ' + (err.code ?? 'unknown')));
+      else resolve(stdout);
+    });
+    child.stdin?.on('error', () => {});
+    child.stdin?.end(JSON.stringify({ baseReq: { generalToken }, exportId }));
   });
-  if (!resp.ok) throw new Error(`channels feed http ${resp.status}`);
-  const result = await resp.json() as Record<string, any>;
+  const result = JSON.parse(response) as Record<string, any>;
   if (Number(result?.errCode) !== 0 || !result?.data?.feedInfo) {
     throw new Error(`channels feed error ${result?.errCode ?? 'unknown'}`);
   }

@@ -4,6 +4,8 @@
 
 ## In Progress
 
+- [API-WECHAT-CHANNELS-001] 独立视频号下载 MCP 与 Hub 插件。见 dev-log/2026-12-12-wechat-channels-mcp.md。
+
 - [AUDIO-003] 音频搜索稳定性与页面/MCP完整回归
   Status: In Progress
   Owner: codex
