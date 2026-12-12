@@ -6,11 +6,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pipeline } from 'node:stream/promises';
 import { Transform } from 'node:stream';
-import { promisify } from 'node:util';
 import { parseWechat } from '@/lib/parsers/wechat-playwright';
 import { uploadFromFile } from '@/lib/oss';
 
-const exec = promisify(execFile);
 const maxBytes = 100 * 1024 * 1024;
 
 export function channelsShare(input: unknown) {
@@ -75,9 +73,10 @@ export async function resolveChannelsVideo(share: NonNullable<ReturnType<typeof 
   active = true;
   let temp: string | undefined;
   let stage = 'parse';
+  let metadata: { title: string; author: string; coverUrl: string; sourceUrl: string } | undefined;
   try {
     const parsed = await parseWechat(share.url);
-    const metadata = {
+    metadata = {
       title: parsed.title || '', author: parsed.author?.name || '',
       coverUrl: parsed.coverUrl || '', sourceUrl: share.url,
     };
@@ -92,10 +91,17 @@ export async function resolveChannelsVideo(share: NonNullable<ReturnType<typeof 
     const path = join(temp, 'video.mp4');
     await downloadVideo(source, path);
     stage = 'verify';
-    const { stdout } = await exec('ffprobe', [
-      '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height:format=format_name,duration',
-      '-of', 'json', path,
-    ], { timeout: 12000 });
+    const stdout = await new Promise<string>((resolve, reject) => {
+      execFile('/usr/bin/ffprobe', [
+        '-v', 'error', '-select_streams', 'v:0', '-show_entries', 'stream=codec_name,width,height:format=format_name,duration',
+        '-of', 'json', path,
+      ], { timeout: 12000 }, (error, output, stderr) => {
+        if (!error) return resolve(output);
+        const reason = error.killed ? 'timeout' : stderr.includes('moov atom not found') ? 'missing_moov' : 'probe_error';
+        console.warn('[wechat channels mcp] ffprobe failed', { shareId: share.id, reason, exitCode: error.code });
+        reject(error);
+      });
+    });
     const video = JSON.parse(stdout);
     const stream = video.streams?.[0];
     const duration = Number(video.format?.duration);
@@ -108,7 +114,7 @@ export async function resolveChannelsVideo(share: NonNullable<ReturnType<typeof 
     return { ok: true, ...metadata, downloadUrl, durationSeconds: duration, width: stream.width, height: stream.height };
   } catch {
     const code = stage === 'verify' ? 'mp4_validation_failed' : 'video_' + stage + '_failed';
-    return { ok: false, code, stage };
+    return { ok: false, code, stage, metadata };
   } finally {
     active = false;
     if (temp) await rm(temp, { recursive: true, force: true }).catch(() => {});

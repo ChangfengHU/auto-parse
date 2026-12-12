@@ -13,6 +13,7 @@ const CHROME_CANDIDATES = [
 const YUANBAO_CDP_URL = process.env.YUANBAO_CDP_URL || 'http://127.0.0.1:9222';
 let yuanbaoBrowserPromise: ReturnType<typeof chromium.connectOverCDP> | null = null;
 let yuanbaoProfileQueue: Promise<void> = Promise.resolve();
+const yuanbaoHeaderCache = new WeakMap<import('playwright').Page, { values: Record<string, string>; expiresAt: number }>();
 
 function resolveChromeExecutablePath(): string | undefined {
   const fs = require('fs') as typeof import('fs');
@@ -174,19 +175,31 @@ async function fetchChannelsVideoProfileFromYuanbao(inputUrl: string) {
     const page = context?.pages().find((candidate) => candidate.url().includes('yuanbao.tencent.com/chat'));
     if (!page) throw new Error('yuanbao login page unavailable');
 
-    const headers = await captureYuanbaoHeaders(page);
-    const parsed = await page.evaluate(async ({ inputUrl, headers }) => {
+    const now = Date.now();
+    const cached = yuanbaoHeaderCache.get(page);
+    const current = cached && cached.expiresAt > now ? cached.values : await captureYuanbaoHeaders(page);
+    const request = (headers: Record<string, string>) => page.evaluate(async ({ inputUrl, headers }) => {
       const resp = await fetch('/api/weixin/get_parse_result', {
         method: 'POST',
         headers: { ...headers, 'content-type': 'application/json' },
         body: JSON.stringify({ type: 'video_channel_url', url: inputUrl, scene: 1 }),
+        signal: AbortSignal.timeout(12000),
       });
       const result = await resp.json().catch(() => ({}));
       return { status: resp.status, result };
     }, { inputUrl, headers });
-    if (parsed.status !== 200 || !parsed.result?.data?.playable_url) {
-      throw new Error(`yuanbao parse http ${parsed.status}`);
+
+    let headers = current;
+    let parsed = await request(headers);
+    if (cached?.values === current && [401, 403].includes(parsed.status)) {
+      yuanbaoHeaderCache.delete(page);
+      headers = await captureYuanbaoHeaders(page);
+      parsed = await request(headers);
     }
+    if (parsed.status !== 200 || !parsed.result?.data?.playable_url) {
+      throw new Error('yuanbao parse http ' + parsed.status);
+    }
+    yuanbaoHeaderCache.set(page, { values: headers, expiresAt: Date.now() + 5 * 60_000 });
 
     const profile = await fetchChannelsFeedInfo(parsed.result.data.playable_url);
     profile.data = {

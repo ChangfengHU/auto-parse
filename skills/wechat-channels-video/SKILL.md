@@ -5,7 +5,7 @@ description: 用 AutoParse MCP 从微信视频号公开分享链接获取作品�
 
 # 微信视频号视频解析
 
-版本 1.0.0。依赖 AutoParse 视频号解析 MCP 1.0.0。
+版本 1.0.1。依赖 AutoParse 视频号解析 MCP 1.0.1。
 
 1. 输入微信视频号分享链接，形如 https://weixin.qq.com/sph/AbGTcQOaFq。也支持同一个分享页跳转后的预览地址。
 2. 调用 parse_wechat_channels_video，传入参数 url。这个工具会将已校验的 MP4 写入服务配置的 R2 媒体存储。

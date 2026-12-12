@@ -7,7 +7,7 @@ export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
-const version = '1.0.0';
+const version = '1.0.1';
 const name = 'auto-parse-wechat-channels';
 const headers = { 'Cache-Control': 'no-store' };
 const tools = [
@@ -54,7 +54,7 @@ function release() {
     version, server_version: version, server: name,
     deploy_id: meta.deploy_id ?? null, git_commit: meta.git_commit ?? null,
     deployed_at: meta.deployed_at ?? null,
-    changelog_zh: '新增微信视频号短链解析、可播放 MP4 验证与 R2 下载地址。',
+    changelog_zh: '复用元宝请求上下文，增强 MP4 校验与缺流排查。',
   };
 }
 
