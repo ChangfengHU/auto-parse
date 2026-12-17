@@ -43,6 +43,84 @@ function isHttpUrl(url: string): boolean {
   return url.startsWith('http://') || url.startsWith('https://');
 }
 
+type YoutubeToolResult = Record<string, unknown>;
+
+async function callYoutubeTool(name: string, args: Record<string, unknown>): Promise<YoutubeToolResult> {
+  const endpoint = process.env.YOUTUBE_MCP_ENDPOINT || 'https://youtube-mcp.vyibc.com/mcp';
+  const token = process.env.YOUTUBE_MCP_TOKEN;
+  if (!token) throw new Error('YouTube parser is not configured: YOUTUBE_MCP_TOKEN is missing');
+
+  const response = await fetch(endpoint, {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${token}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: `auto-parse-${Date.now()}`,
+      method: 'tools/call',
+      params: { name: `vyibc-youtube_${name}`, arguments: args },
+    }),
+    signal: AbortSignal.timeout(300_000),
+  });
+  const raw = await response.text();
+  let payload: { result?: { content?: Array<{ text?: string }> }; error?: unknown };
+  try {
+    payload = JSON.parse(raw) as typeof payload;
+  } catch {
+    throw new Error(`YouTube MCP returned non-JSON (${response.status})`);
+  }
+  if (!response.ok || payload.error) {
+    throw new Error(`YouTube MCP ${response.status}: ${JSON.stringify(payload.error || raw).slice(0, 500)}`);
+  }
+  const text = payload.result?.content?.find((item) => item.text)?.text;
+  if (!text) throw new Error('YouTube MCP returned an empty tool result');
+  try {
+    return JSON.parse(text) as YoutubeToolResult;
+  } catch {
+    return { text };
+  }
+}
+
+async function parseYoutube(url: string): Promise<Record<string, unknown>> {
+  const metadata = await callYoutubeTool('get_metadata', { url });
+  const download = await callYoutubeTool('download_video', { url, wait: true, max_height: 360, chunk_seconds: 300 });
+  const transcript = await callYoutubeTool('get_transcript', { url, wait: true });
+  const chunks = Array.isArray(download.chunks) ? download.chunks : [];
+  const firstChunk = (chunks[0] || {}) as Record<string, unknown>;
+  const videoUrl = String(firstChunk.url || download.video_url || '');
+  const statistics = {
+    viewCount: metadata.view_count ?? null,
+    likeCount: metadata.like_count ?? null,
+    commentCount: metadata.comment_count ?? null,
+  };
+  return {
+    success: true,
+    platform: 'youtube',
+    mediaType: 'video',
+    videoId: metadata.video_id ?? null,
+    title: metadata.title ?? '',
+    desc: metadata.description ?? metadata.title ?? '',
+    videoUrl,
+    ossUrl: videoUrl,
+    download,
+    chunks,
+    author: metadata.channel ?? null,
+    duration: metadata.duration_sec ?? null,
+    durationSec: metadata.duration_sec ?? null,
+    statistics,
+    subtitleLangs: metadata.subtitle_langs ?? [],
+    autoCaptionLangs: metadata.auto_caption_langs ?? [],
+    transcript,
+    coverUrl: metadata.thumbnail ?? '',
+    shareUrl: metadata.webpage_url ?? url,
+    watermark: false,
+    uploadProvider: 'r2',
+    source: 'vyibc-youtube',
+  };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = (await req.json()) as { url?: string; watermark?: boolean } & ParseRequestOptions;
@@ -58,12 +136,26 @@ export async function POST(req: NextRequest) {
       url.includes('xiaohongshu.com') || url.includes('xhslink.com');
     const isWechat =
       url.includes('weixin.qq.com/sph/') || url.includes('channels.weixin.qq.com') || url.includes('mp.weixin.qq.com/s/');
+    const isYoutube =
+      /(?:youtube\.com|youtu\.be)/i.test(url);
 
-    if (!isDouyin && !isXhs && !isWechat) {
+    if (!isDouyin && !isXhs && !isWechat && !isYoutube) {
       return NextResponse.json(
-        { error: '暂不支持该平台，目前支持抖音、小红书、微信视频号/公众号' },
+        { error: '暂不支持该平台，目前支持抖音、小红书、微信视频号/公众号、YouTube' },
         { status: 400 }
       );
+    }
+
+    if (isYoutube) {
+      try {
+        return NextResponse.json(await parseYoutube(url));
+      } catch (error) {
+        console.error('[parse youtube error]', error instanceof Error ? error.message : error);
+        return NextResponse.json(
+          { error: error instanceof Error ? error.message : 'YouTube 解析失败' },
+          { status: 502 }
+        );
+      }
     }
 
     const exportConfig = mergeExportConfig(exportOpt);
